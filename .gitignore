@@ -1,0 +1,16 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+!.env.example
+
+# Captured data can contain private/account-visible content. Do not publish it.
+x-capture-output/
+*.log
+*.pid
+*.tmux-session
+
+# Local package-manager noise.
+package-lock.json
+pnpm-lock.yaml
+yarn.lock

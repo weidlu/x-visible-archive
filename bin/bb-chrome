@@ -1,0 +1,221 @@
+#!/usr/bin/env zsh
+set -euo pipefail
+
+# Chrome-backed wrapper for bb-browser adapters.
+# It starts a Chrome CDP endpoint and a bb-browser daemon that points at it.
+
+readonly CHROME_APP="${BB_CHROME_APP:-/Applications/Google Chrome.app}"
+readonly CHROME_BIN="${CHROME_APP}/Contents/MacOS/Google Chrome"
+readonly CHROME_PORT="${BB_CHROME_REMOTE_DEBUG_PORT:-9223}"
+readonly CHROME_HOST="${BB_CHROME_REMOTE_DEBUG_HOST:-127.0.0.1}"
+readonly CHROME_VERSION_URL="http://${CHROME_HOST}:${CHROME_PORT}/json/version"
+readonly BB_HOME="${BB_BROWSER_HOME:-${HOME}/.bb-browser-chrome}"
+readonly CHROME_PROFILE_MODE="${BB_CHROME_PROFILE_MODE:-dedicated}"
+readonly DEFAULT_CHROME_USER_DATA_DIR="${HOME}/Library/Application Support/Google/Chrome"
+
+if [[ "${CHROME_PROFILE_MODE}" == "default" ]]; then
+  CHROME_USER_DATA_DIR_VALUE="${BB_CHROME_USER_DATA_DIR:-${DEFAULT_CHROME_USER_DATA_DIR}}"
+else
+  CHROME_USER_DATA_DIR_VALUE="${BB_CHROME_USER_DATA_DIR:-${BB_HOME}/profile}"
+fi
+
+readonly CHROME_USER_DATA_DIR="${CHROME_USER_DATA_DIR_VALUE}"
+readonly BB_DAEMON_PORT="${BB_CHROME_DAEMON_PORT:-19826}"
+
+BB_NODE_BIN="${BB_NODE_BIN:-$(command -v node)}"
+if [[ -z "${BB_NODE_BIN}" ]]; then
+  echo "node was not found in PATH." >&2
+  exit 1
+fi
+
+if [[ -z "${BB_BROWSER_PACKAGE_DIR:-}" ]]; then
+  NPM_ROOT="$(npm root -g 2>/dev/null || true)"
+  BB_BROWSER_PACKAGE_DIR="${NPM_ROOT}/bb-browser"
+fi
+
+BB_BROWSER_ENTRY="${BB_BROWSER_ENTRY:-${BB_BROWSER_PACKAGE_DIR}/dist/cli.js}"
+BB_BROWSER_MCP_ENTRY="${BB_BROWSER_MCP_ENTRY:-${BB_BROWSER_PACKAGE_DIR}/dist/mcp.js}"
+BB_BROWSER_DAEMON_ENTRY="${BB_BROWSER_DAEMON_ENTRY:-${BB_BROWSER_PACKAGE_DIR}/dist/daemon.js}"
+
+if [[ ! -f "${BB_BROWSER_ENTRY}" || ! -f "${BB_BROWSER_DAEMON_ENTRY}" ]]; then
+  echo "bb-browser was not found. Install it with: npm install -g bb-browser" >&2
+  exit 1
+fi
+
+curl_local() {
+  env ALL_PROXY= HTTPS_PROXY= HTTP_PROXY= NO_PROXY='*' \
+    curl -fsS --max-time 1 "$@"
+}
+
+debug_ready() {
+  curl_local "${CHROME_VERSION_URL}" >/dev/null 2>&1
+}
+
+chrome_running() {
+  pgrep -x "Google Chrome" >/dev/null 2>&1
+}
+
+wait_for_debug() {
+  local tries=0
+  while ! debug_ready; do
+    (( tries += 1 ))
+    if (( tries > 120 )); then
+      return 1
+    fi
+    sleep 0.5
+  done
+}
+
+ensure_chrome_debug() {
+  if debug_ready; then
+    return 0
+  fi
+
+  if [[ ! -d "${CHROME_APP}" || ! -x "${CHROME_BIN}" ]]; then
+    echo "Google Chrome was not found at ${CHROME_APP}." >&2
+    exit 1
+  fi
+
+  if [[ "${CHROME_PROFILE_MODE}" == "default" && chrome_running ]]; then
+    cat >&2 <<EOF
+Your normal Chrome is already running, but it is not exposing ${CHROME_VERSION_URL}.
+
+To let bb-chrome use your current Chrome profile, quit Chrome completely and start it through:
+
+  BB_CHROME_PROFILE_MODE=default bb-chrome status --json
+
+If you want the isolated automation profile instead, run bb-chrome without
+BB_CHROME_PROFILE_MODE=default.
+EOF
+    exit 1
+  fi
+
+  if [[ "${CHROME_PROFILE_MODE}" != "default" ]]; then
+    mkdir -p "${CHROME_USER_DATA_DIR}"
+  fi
+
+  local chrome_args=(
+    "--remote-debugging-address=${CHROME_HOST}"
+    "--remote-debugging-port=${CHROME_PORT}"
+    "--user-data-dir=${CHROME_USER_DATA_DIR}"
+    "--no-first-run"
+    "--no-default-browser-check"
+  )
+
+  if [[ -n "${BB_CHROME_PROFILE_DIRECTORY:-}" ]]; then
+    chrome_args+=("--profile-directory=${BB_CHROME_PROFILE_DIRECTORY}")
+  fi
+
+  open -na "${CHROME_APP}" --args "${chrome_args[@]}" "about:blank" >/dev/null 2>&1
+
+  wait_for_debug || {
+    echo "Chrome did not expose a DevTools endpoint at ${CHROME_VERSION_URL}." >&2
+    exit 1
+  }
+}
+
+daemon_token_from_json() {
+  local daemon_json="$1"
+  node -e "const fs=require('fs');try{const j=JSON.parse(fs.readFileSync(process.argv[1],'utf8')); process.stdout.write(String(j.token||''));}catch{}" "${daemon_json}"
+}
+
+daemon_pid_from_json() {
+  local daemon_json="$1"
+  node -e "const fs=require('fs');try{const j=JSON.parse(fs.readFileSync(process.argv[1],'utf8')); process.stdout.write(String(j.pid||''));}catch{}" "${daemon_json}"
+}
+
+daemon_connected() {
+  local status_json="$1"
+  printf '%s' "${status_json}" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);process.stdout.write(String(!!j.running && !!j.cdpConnected))}catch{}})"
+}
+
+ensure_bb_daemon() {
+  mkdir -p "${BB_HOME}"
+
+  local daemon_json="${BB_HOME}/daemon.json"
+  local daemon_token=""
+  local auth_args=()
+
+  if [[ -f "${daemon_json}" ]]; then
+    daemon_token="$(daemon_token_from_json "${daemon_json}")"
+    if [[ -n "${daemon_token}" ]]; then
+      auth_args=(-H "Authorization: Bearer ${daemon_token}")
+    fi
+
+    local status_json=""
+    status_json="$(curl_local "${auth_args[@]}" "http://127.0.0.1:${BB_DAEMON_PORT}/status" 2>/dev/null || true)"
+    if [[ -n "${status_json}" && "$(daemon_connected "${status_json}")" == "true" ]]; then
+      return 0
+    fi
+
+    if [[ -n "${daemon_token}" ]]; then
+      curl_local -X POST "${auth_args[@]}" "http://127.0.0.1:${BB_DAEMON_PORT}/shutdown" >/dev/null 2>&1 || true
+      sleep 0.5
+    fi
+
+    local stale_pid=""
+    stale_pid="$(daemon_pid_from_json "${daemon_json}")"
+    if [[ -n "${stale_pid}" ]] && kill -0 "${stale_pid}" >/dev/null 2>&1; then
+      kill "${stale_pid}" >/dev/null 2>&1 || true
+      sleep 0.5
+    fi
+    rm -f "${daemon_json}" >/dev/null 2>&1 || true
+  fi
+
+  "$BB_NODE_BIN" "$BB_BROWSER_DAEMON_ENTRY" \
+    --host 127.0.0.1 \
+    --port "${BB_DAEMON_PORT}" \
+    --cdp-host "${CHROME_HOST}" \
+    --cdp-port "${CHROME_PORT}" >/dev/null 2>&1 &
+
+  local tries=0
+  while (( tries < 60 )); do
+    (( tries += 1 ))
+
+    daemon_token=""
+    if [[ -f "${daemon_json}" ]]; then
+      daemon_token="$(daemon_token_from_json "${daemon_json}")"
+    fi
+    auth_args=()
+    if [[ -n "${daemon_token}" ]]; then
+      auth_args=(-H "Authorization: Bearer ${daemon_token}")
+    fi
+
+    local status_json=""
+    status_json="$(curl_local "${auth_args[@]}" "http://127.0.0.1:${BB_DAEMON_PORT}/status" 2>/dev/null || true)"
+    if [[ -n "${status_json}" && "$(daemon_connected "${status_json}")" == "true" ]]; then
+      return 0
+    fi
+    sleep 0.25
+  done
+
+  echo "bb-browser daemon failed to connect to Chrome CDP on port ${CHROME_PORT}." >&2
+  exit 1
+}
+
+export BB_BROWSER_CDP_URL="${BB_BROWSER_CDP_URL:-${CHROME_VERSION_URL}}"
+export BB_BROWSER_HOME="${BB_HOME}"
+
+case "${1:-}" in
+  ""|--help|-h|--version|-v)
+    exec "$BB_NODE_BIN" "$BB_BROWSER_ENTRY" "$@"
+    ;;
+esac
+
+if [[ "$1" == "site" && ( "${2:-}" == "list" || "${2:-}" == "info" ) ]]; then
+  exec "$BB_NODE_BIN" "$BB_BROWSER_ENTRY" "$@"
+fi
+
+if [[ "$1" == "daemon" && "${2:-}" == "stop" ]]; then
+  exec "$BB_NODE_BIN" "$BB_BROWSER_ENTRY" "$@"
+fi
+
+ensure_chrome_debug
+ensure_bb_daemon
+
+if [[ "$1" == "--mcp" ]]; then
+  shift
+  exec "$BB_NODE_BIN" "$BB_BROWSER_MCP_ENTRY" "$@"
+fi
+
+exec "$BB_NODE_BIN" "$BB_BROWSER_ENTRY" "$@"

@@ -1,0 +1,20 @@
+{
+  "name": "x-visible-archive",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Slow, resumable X/Twitter archive capture using bb-browser adapters and a logged-in Chrome session.",
+  "type": "module",
+  "bin": {
+    "bb-chrome": "./bin/bb-chrome"
+  },
+  "scripts": {
+    "check": "node --check x_slow_capture.mjs && node --check run_x_adapter_timeline.mjs && node --check run_x_search_backfill.mjs && zsh -n start_x_adapter_capture_tmux.sh && zsh -n start_x_search_backfill_tmux.sh && zsh -n start_x_user_capture_tmux.sh && zsh -n bin/bb-chrome && zsh -n scripts/install_bb_site_adapters.sh && zsh -n scripts/status.sh",
+    "install-adapters": "zsh scripts/install_bb_site_adapters.sh",
+    "status": "zsh scripts/status.sh",
+    "capture:timeline": "node run_x_adapter_timeline.mjs",
+    "capture:search": "node run_x_search_backfill.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
