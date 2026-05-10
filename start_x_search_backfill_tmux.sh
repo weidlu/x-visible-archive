@@ -2,7 +2,13 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-TARGET_USER="${1:-dotyyds1234}"
+TARGET_USER="${1:-}"
+
+if [[ -z "${TARGET_USER}" ]]; then
+  echo "Usage: ./start_x_search_backfill_tmux.sh <x_username>" >&2
+  exit 1
+fi
+
 SAFE_TARGET_USER="${TARGET_USER//[^A-Za-z0-9_]/-}"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/x-capture-output/users/${TARGET_USER}-bb}"
 SESSION_NAME="${X_SEARCH_TMUX_SESSION:-xsearch-${SAFE_TARGET_USER}}"

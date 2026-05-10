@@ -40,9 +40,9 @@ bb-chrome open https://x.com --json
 After logging in to X in that Chrome window, adapters such as these should work:
 
 ```bash
-bb-chrome site twitter/user dotyyds1234 --json
-bb-chrome site twitter/tweets dotyyds1234 20 --json
-bb-chrome site twitter/thread https://x.com/dotyyds1234/status/<tweet_id> 2 --json
+bb-chrome site twitter/user <username> --json
+bb-chrome site twitter/tweets <username> 20 --json
+bb-chrome site twitter/thread https://x.com/<username>/status/<tweet_id> 2 --json
 ```
 
 ## Using Your Normal Chrome Profile
@@ -62,7 +62,7 @@ After that, normal `bb-chrome` commands can attach to the same Chrome process as
 the DevTools endpoint on port `9223` is still alive:
 
 ```bash
-BB_CHROME_PROFILE_MODE=default bb-chrome site twitter/tweets TingHu888 100 --json
+BB_CHROME_PROFILE_MODE=default bb-chrome site twitter/tweets <username> 100 --json
 ```
 
 If you use multiple Chrome profiles, pass the profile directory explicitly when launching:

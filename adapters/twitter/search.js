@@ -20,12 +20,32 @@ async function(args) {
   const ct0 = document.cookie.split(';').map(c=>c.trim()).find(c=>c.startsWith('ct0='))?.split('=')[1];
   if (!ct0) return {error: 'No ct0 cookie', hint: 'Please log in to https://x.com first.'};
 
-  // Access webpack module to generate x-client-transaction-id and discover queryId dynamically
+  function findQueryId(src) {
+    const patterns = [
+      /queryId:\s*"([^"]+)",\s*operationName:\s*"SearchTimeline"/,
+      /operationName:\s*"SearchTimeline"[\s\S]{0,240}?queryId:\s*"([^"]+)"/
+    ];
+    for (const pattern of patterns) {
+      const match = src.match(pattern);
+      if (match) return match[1];
+    }
+    return null;
+  }
+
+  function findBearer(src) {
+    const bearerMatch = src.match(/Bearer\s+([A-Za-z0-9%._-]{80,})/);
+    if (bearerMatch) return bearerMatch[1];
+    const tokenMatch = src.match(/AAAAAAAAAAAAAAAAAAAAA[A-Za-z0-9%._-]{80,}/);
+    return tokenMatch ? tokenMatch[0] : null;
+  }
+
+  // Access webpack modules to generate x-client-transaction-id and discover X web internals dynamically.
   let __webpack_require__;
   const chunkId = '__bb_s_' + Date.now();
   window.webpackChunk_twitter_responsive_web.push([[chunkId], {}, (req) => { __webpack_require__ = req; }]);
   let genTxId;
   let queryId;
+  let bearer;
   for (const id of Object.keys(__webpack_require__.m)) {
     try {
       // Find txId generator
@@ -34,22 +54,19 @@ async function(args) {
         if (typeof m?.jJ === 'function') genTxId = m.jJ;
         else if (typeof m?.kc === 'function') genTxId = m.kc;
       }
-      // Find SearchTimeline queryId from module source
-      if (!queryId) {
-        const src = __webpack_require__.m[id].toString();
-        const qm = src.match(/queryId:\s*"([^"]+)",\s*operationName:\s*"SearchTimeline"/);
-        if (qm) queryId = qm[1];
-      }
-      if (genTxId && queryId) break;
+      const src = __webpack_require__.m[id].toString();
+      if (!queryId) queryId = findQueryId(src);
+      if (!bearer) bearer = findBearer(src);
+      if (genTxId && queryId && bearer) break;
     } catch {}
   }
   try {
     const txModule = __webpack_require__(991160);
     if (typeof txModule?.kc === 'function') genTxId = txModule.kc;
   } catch {}
-  queryId = 'AwDeXt15G08TTkW198-eUA';
+  if (!queryId) return {error: 'Could not discover SearchTimeline query id', hint: 'X frontend internals may have changed.'};
+  if (!bearer) return {error: 'Could not discover X web bearer token', hint: 'Reload https://x.com and retry.'};
 
-  const bearer = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
   const path = '/i/api/graphql/' + queryId + '/SearchTimeline';
   const _h = {
     'Authorization': 'Bearer ' + bearer, 'X-Csrf-Token': ct0,

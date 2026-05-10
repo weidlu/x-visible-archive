@@ -6,7 +6,7 @@ const DEFAULT_BB_COMET = process.env.X_CAPTURE_COMET_COMMAND || "bb-comet";
 const DEFAULT_BB_BROWSER = process.env.X_CAPTURE_BB_BROWSER_COMMAND || "bb-browser";
 
 const DEFAULT_OPTIONS = {
-  username: "dotyyds1234",
+  username: "example_user",
   targetUrl: null,
   outputRootDir: DEFAULT_OUTPUT_ROOT,
   outputDir: null,

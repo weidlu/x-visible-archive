@@ -26,7 +26,11 @@ function readBooleanArg(name, fallback) {
 }
 
 const positional = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const username = readArg("username", positional[0] || "dotyyds1234");
+const username = readArg("username", positional[0] || null);
+if (!username) {
+  console.error("Usage: node run_x_adapter_timeline.mjs <x_username>");
+  process.exit(1);
+}
 const outputDir = readArg("output-dir", null);
 
 const result = await runXUserTimelineAdapterCapture({

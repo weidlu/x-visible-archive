@@ -269,7 +269,11 @@ async function captureRange(options, range, seenIds, completedKeys, saturatedRan
 }
 
 const positional = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const username = readArg("username", positional[0] || "dotyyds1234");
+const username = readArg("username", positional[0] || null);
+if (!username) {
+  console.error("Usage: node run_x_search_backfill.mjs <x_username>");
+  process.exit(1);
+}
 const rootDir = process.cwd();
 const outputDir = readArg("output-dir", path.join(rootDir, "x-capture-output", "users", `${username}-bb`));
 await fs.mkdir(outputDir, { recursive: true });

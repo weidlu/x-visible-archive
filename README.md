@@ -56,9 +56,9 @@ bb-chrome open https://x.com --json
 Verify the adapters can see your X session:
 
 ```bash
-bb-chrome site twitter/user dotyyds1234 --json
-bb-chrome site twitter/tweets dotyyds1234 5 --json
-bb-chrome site twitter/search 'from:dotyyds1234 until:2023-12-12' 5 latest --json
+bb-chrome site twitter/user <username> --json
+bb-chrome site twitter/tweets <username> 5 --json
+bb-chrome site twitter/search 'from:<username> until:2023-12-12' 5 latest --json
 ```
 
 ## Capture One User
@@ -66,13 +66,13 @@ bb-chrome site twitter/search 'from:dotyyds1234 until:2023-12-12' 5 latest --jso
 Run both timeline and search backfill in a detached `tmux` session:
 
 ```bash
-./start_x_user_capture_tmux.sh dotyyds1234
+./start_x_user_capture_tmux.sh <username>
 ```
 
 Check progress later:
 
 ```bash
-./scripts/status.sh dotyyds1234
+./scripts/status.sh <username>
 ```
 
 Outputs are per user:
@@ -93,20 +93,20 @@ x-capture-output/users/<username>-bb/
 Timeline only:
 
 ```bash
-./start_x_adapter_capture_tmux.sh dotyyds1234
+./start_x_adapter_capture_tmux.sh <username>
 ```
 
 Search backfill only:
 
 ```bash
-./start_x_search_backfill_tmux.sh dotyyds1234
+./start_x_search_backfill_tmux.sh <username>
 ```
 
 Foreground runs are also available:
 
 ```bash
-node run_x_adapter_timeline.mjs dotyyds1234
-node run_x_search_backfill.mjs dotyyds1234 --start-date 2021-01-01
+node run_x_adapter_timeline.mjs <username>
+node run_x_search_backfill.mjs <username> --start-date 2021-01-01
 ```
 
 ## Useful Environment Variables
